@@ -8,3 +8,8 @@ export const MAX_SOURCE_URL_CHARS = 2048
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
 /** Most items accepted from a single import file. */
 export const MAX_IMPORT_ITEMS = 5000
+
+export const MIN_HISTORY_ITEMS_LIMIT = 10
+export const MAX_HISTORY_ITEMS_LIMIT = 500
+export const DEFAULT_HISTORY_ITEMS_LIMIT = MAX_HISTORY_ITEMS
+export const MAX_EXCLUDED_SITES = 200

@@ -4,6 +4,7 @@ import {
   type ImportSummary,
   type ParsedImportFile
 } from "../services/clipboard-export-import"
+import { MAX_HISTORY_ITEMS } from "../shared/limits"
 import type { ClipboardItem, ClipboardTextItem } from "../types/clipboard"
 import { db } from "./clipstash-db"
 import { enforceHistoryLimit } from "./enforce-history-limit"
@@ -22,14 +23,27 @@ export async function listClipboardItems(): Promise<ClipboardItem[]> {
   return db.clipboardItems.orderBy("createdAt").reverse().toArray()
 }
 
-export async function pruneClipboardHistoryOnInit(): Promise<string[]> {
-  return enforceHistoryLimit()
+export async function pruneClipboardHistoryOnInit(
+  historyLimit: number = MAX_HISTORY_ITEMS
+): Promise<string[]> {
+  return enforceHistoryLimit(historyLimit)
 }
 
-export async function captureClipboardText({
-  content,
-  source
-}: CaptureTextInput): Promise<CaptureTextResult> {
+export async function applyHistoryLimit(
+  historyLimit: number
+): Promise<string[]> {
+  let removedIds: string[] = []
+  await db.transaction("rw", db.clipboardItems, async () => {
+    removedIds = await enforceHistoryLimit(historyLimit)
+  })
+  return removedIds
+}
+
+export async function captureClipboardText(
+  { content, source }: CaptureTextInput,
+  historyLimit: number = MAX_HISTORY_ITEMS,
+  stripSource: boolean = false
+): Promise<CaptureTextResult> {
   let result: CaptureTextResult | undefined
 
   await db.transaction("rw", db.clipboardItems, async () => {
@@ -44,7 +58,7 @@ export async function captureClipboardText({
         ...existing,
         createdAt: now,
         updatedAt: now,
-        source: source ?? existing.source
+        source: stripSource ? undefined : source ?? existing.source
       }
       await db.clipboardItems.put(bumped)
       result = { item: bumped, duplicate: true }
@@ -53,7 +67,7 @@ export async function captureClipboardText({
         id: generateClipboardItemId(),
         type: "text",
         content,
-        source,
+        source: stripSource ? undefined : source,
         pinned: false,
         createdAt: now,
         updatedAt: now
@@ -62,7 +76,7 @@ export async function captureClipboardText({
       result = { item: created, duplicate: false }
     }
 
-    await enforceHistoryLimit()
+    await enforceHistoryLimit(historyLimit)
   })
 
   if (!result) {
@@ -73,7 +87,8 @@ export async function captureClipboardText({
 }
 
 export async function toggleClipboardItemPin(
-  id: string
+  id: string,
+  historyLimit: number = MAX_HISTORY_ITEMS
 ): Promise<ClipboardItem | undefined> {
   let updated: ClipboardItem | undefined
 
@@ -92,7 +107,7 @@ export async function toggleClipboardItemPin(
     await db.clipboardItems.put(nextItem)
 
     if (!nextItem.pinned) {
-      await enforceHistoryLimit()
+      await enforceHistoryLimit(historyLimit)
     }
 
     updated = nextItem
@@ -110,7 +125,8 @@ export async function clearClipboardItemRecords(): Promise<void> {
 }
 
 export async function importClipboardItemRecords(
-  data: ParsedImportFile
+  data: ParsedImportFile,
+  historyLimit: number = MAX_HISTORY_ITEMS
 ): Promise<ImportSummary> {
   let toInsert: ClipboardTextItem[] = []
   let duplicates = 0
@@ -128,7 +144,7 @@ export async function importClipboardItemRecords(
       await db.clipboardItems.bulkAdd(toInsert)
     }
 
-    removedIds = await enforceHistoryLimit()
+    removedIds = await enforceHistoryLimit(historyLimit)
   })
 
   const insertedIds = new Set(toInsert.map((item) => item.id))

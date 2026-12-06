@@ -1,6 +1,8 @@
 import {
   handleClipboardMessage,
-  initializeClipboardBackground
+  initializeClipboardBackground,
+  openOnboardingIfNeeded,
+  togglePauseFromCommand
 } from "./services/clipboard-background"
 import { injectIntoOpenTabs } from "./services/tab-injection"
 import { isClipboardRequestMessage } from "./shared/clipboard-messages"
@@ -15,15 +17,30 @@ chrome.runtime.onInstalled.addListener((details) => {
       console.error("Clipstash tab injection failed", error)
     })
   }
+
+  if (details.reason === "install") {
+    openOnboardingIfNeeded().catch((error) => {
+      console.error("Clipstash onboarding tab failed", error)
+    })
+  }
+})
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command === "toggle-pause") {
+    togglePauseFromCommand().catch((error) => {
+      console.error("Clipstash toggle-pause command failed", error)
+    })
+  }
 })
 
 chrome.runtime.onMessage.addListener(
-  (message: unknown, _sender, sendResponse) => {
+  (message: unknown, sender, sendResponse) => {
     if (!isClipboardRequestMessage(message)) {
       return false
     }
 
-    handleClipboardMessage(message).then((response) => {
+    const senderUrl = sender.tab?.url ?? sender.url
+    handleClipboardMessage(message, senderUrl).then((response) => {
       sendResponse(response)
     })
 

@@ -7,9 +7,19 @@ import { ExportImportMenu } from "./src/components/export-import-menu"
 import {
   ClipstashLogoIcon,
   FilterIcon,
+  PauseIcon,
+  PlayIcon,
+  SettingsIcon,
+  ShieldIcon,
   SparkIcon
 } from "./src/components/icons"
 import { listClipboardItems } from "./src/db/clipboard-repository"
+import { updateSettingsViaBackground } from "./src/services/settings-client"
+import {
+  loadSettings,
+  subscribeToSettings
+} from "./src/services/settings-storage"
+import { DEFAULT_SETTINGS, type ClipstashSettings } from "./src/shared/settings"
 import { useClipboardStore } from "./src/store/clipboard-store"
 
 import "./src/styles/globals.css"
@@ -36,6 +46,8 @@ function IndexPopup() {
     (state) => state.clearClipboardItems
   )
 
+  const [settings, setSettings] = useState<ClipstashSettings>(DEFAULT_SETTINGS)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [showPinnedOnly, setShowPinnedOnly] = useState(false)
   const [copyingId, setCopyingId] = useState<string | null>(null)
@@ -64,6 +76,23 @@ function IndexPopup() {
   )
 
   useEffect(() => {
+    let active = true
+
+    loadSettings()
+      .then((loaded) => {
+        if (!active) return
+        setSettings(loaded)
+        setSettingsLoaded(true)
+      })
+      .catch(() => {
+        if (!active) return
+        setSettingsLoaded(true)
+      })
+
+    const unsubscribeSettings = subscribeToSettings((updated) => {
+      setSettings(updated)
+    })
+
     const subscription = liveQuery(() => listClipboardItems()).subscribe({
       next: (nextItems) => {
         setItems(nextItems)
@@ -91,6 +120,8 @@ function IndexPopup() {
     }
 
     return () => {
+      active = false
+      unsubscribeSettings()
       subscription.unsubscribe()
       if (hasRuntimeListener) {
         chrome.runtime.onMessage.removeListener(handleRuntimeMessage)
@@ -129,6 +160,40 @@ function IndexPopup() {
 
   const pinnedItems = filteredItems.filter((item) => item.pinned)
   const recentItems = filteredItems.filter((item) => !item.pinned)
+
+  function openOptionsPage() {
+    if (typeof chrome !== "undefined" && chrome.runtime?.openOptionsPage) {
+      chrome.runtime.openOptionsPage()
+    }
+  }
+
+  async function handlePauseToggle() {
+    try {
+      const { settings: updated } = await updateSettingsViaBackground({
+        paused: !settings.paused
+      })
+      setSettings(updated)
+      showToast(
+        updated.paused
+          ? "Clipboard capture paused"
+          : "Clipboard capture resumed",
+        "info"
+      )
+    } catch {
+      showToast("Unable to update capture state", "error")
+    }
+  }
+
+  async function handleDismissOnboarding() {
+    try {
+      const { settings: updated } = await updateSettingsViaBackground({
+        hasSeenOnboarding: true
+      })
+      setSettings(updated)
+    } catch {
+      showToast("Unable to dismiss notice", "error")
+    }
+  }
 
   async function handleCopy(item: ClipboardItem) {
     if (item.type !== "text") {
@@ -192,8 +257,18 @@ function IndexPopup() {
             </div>
           </div>
 
-          <div className="rounded-full border border-[#4DA3FF]/25 bg-[#14101D]/95 px-4 py-1.5 text-[12px] font-semibold text-[#DDE9FF] shadow-[0_10px_30px_rgba(77,163,255,0.12)]">
-            {items.length} items
+          <div className="flex items-center gap-2">
+            <div className="rounded-full border border-[#4DA3FF]/25 bg-[#14101D]/95 px-3.5 py-1.5 text-[12px] font-semibold text-[#DDE9FF] shadow-[0_10px_30px_rgba(77,163,255,0.12)]">
+              {items.length} items
+            </div>
+            <button
+              type="button"
+              onClick={openOptionsPage}
+              aria-label="Open settings"
+              title="Settings"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-[#14101D]/95 text-slate-200 transition duration-200 hover:border-[#6BCBFF]/40 hover:bg-[#1D1336]">
+              <SettingsIcon className="h-4 w-4 text-[#6BCBFF]" />
+            </button>
           </div>
         </div>
 
@@ -203,6 +278,27 @@ function IndexPopup() {
             {pinnedItems.length} pinned
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePauseToggle}
+              aria-pressed={settings.paused}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[12px] font-semibold transition duration-200 ${
+                settings.paused
+                  ? "border-[#FF5C8A]/40 bg-[#2F102A] text-[#FFC6D1] hover:bg-[#3B1638]"
+                  : "border-white/10 bg-[#14101E] text-[#DDE9FF] hover:border-[#6BCBFF]/30 hover:bg-[#1A1134]"
+              }`}>
+              {settings.paused ? (
+                <>
+                  <PlayIcon className="h-3.5 w-3.5 text-[#FF7BA2]" />
+                  Resume
+                </>
+              ) : (
+                <>
+                  <PauseIcon className="h-3.5 w-3.5 text-[#6BCBFF]" />
+                  Pause
+                </>
+              )}
+            </button>
             <ExportImportMenu
               onStatusMessage={(message, tone = "info") =>
                 showToast(message, tone)
@@ -219,6 +315,46 @@ function IndexPopup() {
       </div>
 
       <div className="px-5 pb-5 pt-5">
+        {settings.paused ? (
+          <div
+            role="status"
+            className="mb-4 flex items-center justify-between gap-3 rounded-[18px] border border-[#FF5C8A]/30 bg-[#2F102A]/90 px-4 py-2.5 text-xs text-[#FFC6D1]">
+            <span>Capture is paused — new copies won&apos;t be saved.</span>
+            <button
+              type="button"
+              onClick={handlePauseToggle}
+              className="shrink-0 rounded-full bg-[#FF5C8A]/20 px-3 py-1 font-semibold text-white transition hover:bg-[#FF5C8A]/35">
+              Resume
+            </button>
+          </div>
+        ) : null}
+
+        {settingsLoaded && !settings.hasSeenOnboarding ? (
+          <div className="mb-4 rounded-[18px] border border-[#4DA3FF]/25 bg-[#121933]/90 px-4 py-3 text-xs leading-5 text-slate-200">
+            <p>
+              <strong className="text-white">
+                Local-only clipboard history:
+              </strong>{" "}
+              Copied web text stays on this device. Password fields are skipped
+              automatically.
+            </p>
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={openOptionsPage}
+                className="rounded-full border border-[#4DA3FF]/30 bg-white/5 px-3 py-1 font-semibold text-[#93D8FF] transition hover:bg-white/10">
+                Settings
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissOnboarding}
+                className="rounded-full bg-white/10 px-3 py-1 font-semibold text-slate-200 transition hover:bg-white/15">
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <ClipboardSearch value={searchTerm} onChange={setSearchTerm} />
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -313,6 +449,19 @@ function IndexPopup() {
             </>
           )}
         </main>
+
+        <footer className="mt-5 flex items-center justify-between border-t border-white/10 pt-3 text-[11px] text-slate-400">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldIcon className="h-3.5 w-3.5 text-[#6BCBFF]" />
+            100% local · Passwords skipped
+          </span>
+          <button
+            type="button"
+            onClick={openOptionsPage}
+            className="font-semibold text-[#93D8FF] transition hover:text-white">
+            Settings
+          </button>
+        </footer>
       </div>
     </div>
   )

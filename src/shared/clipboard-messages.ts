@@ -3,6 +3,7 @@ import type {
   ParsedImportFile
 } from "../services/clipboard-export-import"
 import type { ClipboardItem } from "../types/clipboard"
+import type { ClipstashSettings } from "./settings"
 
 export type ClipboardCapturePayload = {
   content: string
@@ -56,6 +57,15 @@ export type ClipboardImportResponse =
   | { success: true; summary: ImportSummary }
   | { success: false; error: string }
 
+export type ClipboardUpdateSettingsMessage = {
+  type: "clipboard/update-settings"
+  payload: Partial<ClipstashSettings>
+}
+
+export type ClipboardUpdateSettingsResponse =
+  | { success: true; settings: ClipstashSettings; prunedCount: number }
+  | { success: false; error: string }
+
 export type ClipboardChangedMessage = {
   type: "clipboard/changed"
 }
@@ -66,6 +76,7 @@ export type ClipboardRequestMessage =
   | ClipboardDeleteMessage
   | ClipboardClearMessage
   | ClipboardImportMessage
+  | ClipboardUpdateSettingsMessage
 
 export type ClipboardResponseMessage =
   | ClipboardCaptureResponse
@@ -73,13 +84,15 @@ export type ClipboardResponseMessage =
   | ClipboardDeleteResponse
   | ClipboardClearResponse
   | ClipboardImportResponse
+  | ClipboardUpdateSettingsResponse
 
 const REQUEST_TYPES = new Set<ClipboardRequestMessage["type"]>([
   "clipboard/capture",
   "clipboard/toggle-pin",
   "clipboard/delete",
   "clipboard/clear",
-  "clipboard/import"
+  "clipboard/import",
+  "clipboard/update-settings"
 ])
 
 export function isClipboardRequestMessage(
