@@ -31,3 +31,11 @@ dist/
 
 # typescript
 .tsbuildinfo
+
+# local browser profiles & test artifacts
+.chrome-smoke-profile/
+.playwright-user-data/
+.playwright-profile/
+test-results/
+playwright-report/
+
