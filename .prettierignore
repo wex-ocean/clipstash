@@ -2,4 +2,3 @@ build/
 .plasmo/
 node_modules/
 pnpm-lock.yaml
-tests/*.js

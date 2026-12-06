@@ -10,7 +10,6 @@ export default [
       "build/**",
       ".plasmo/**",
       "node_modules/**",
-      "tests/**",
       "*.config.js",
       ".prettierrc.mjs",
       "eslint.config.mjs"
@@ -52,6 +51,17 @@ export default [
           varsIgnorePattern: "^_"
         }
       ]
+    }
+  },
+  {
+    files: ["tests/**/*.ts", "vitest.config.ts", "playwright.config.ts"],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+        ...globals.browser,
+        ...globals.webextensions,
+        ...globals.es2022
+      }
     }
   }
 ]
