@@ -1,20 +1,40 @@
 import { create } from "zustand"
-import type { ClipboardItem, ClipboardItemUpdate } from "../types/clipboard"
 import { db } from "../db/clipstash-db"
+import { enforceHistoryLimit } from "../db/enforce-history-limit"
 import { generateClipboardItemId } from "../models/clipboard-item"
+import {
+  prepareImport,
+  type ImportSummary,
+  type ParsedImportFile
+} from "../services/clipboard-export-import"
+import type {
+  ClipboardItem,
+  ClipboardItemUpdate,
+  ClipboardTextItem
+} from "../types/clipboard"
+
+export interface CaptureTextInput {
+  content: string
+  source?: string
+}
+
+export interface CaptureTextResult {
+  item: ClipboardTextItem
+  duplicate: boolean
+}
 
 export interface ClipboardStoreState {
   items: ClipboardItem[]
   activeItemId: string | null
   isLoaded: boolean
   loadClipboardItems: () => Promise<ClipboardItem[]>
-  addClipboardItem: (item: Omit<ClipboardItem, "id" | "createdAt" | "updatedAt">) => Promise<ClipboardItem>
+  captureTextItem: (input: CaptureTextInput) => Promise<CaptureTextResult>
   updateClipboardItem: (id: string, changes: ClipboardItemUpdate) => Promise<ClipboardItem | undefined>
   deleteClipboardItem: (id: string) => Promise<void>
   toggleClipboardItemPin: (id: string) => Promise<ClipboardItem | undefined>
   setActiveItem: (id: string | null) => void
   clearClipboardItems: () => Promise<void>
-  importClipboardItems: (items: ClipboardItem[]) => Promise<number>
+  importClipboardItems: (data: ParsedImportFile) => Promise<ImportSummary>
 }
 
 export const useClipboardStore = create<ClipboardStoreState>((set, get) => ({
@@ -23,50 +43,50 @@ export const useClipboardStore = create<ClipboardStoreState>((set, get) => ({
   isLoaded: false,
 
   loadClipboardItems: async () => {
-    const allItems = await db.clipboardItems.orderBy("createdAt").reverse().toArray()
-    if (allItems.length > 100) {
-      const overflowIds = allItems.slice(100).map((item) => item.id)
-      await db.clipboardItems.bulkDelete(overflowIds)
-      const items = allItems.slice(0, 100)
-      set({ items, isLoaded: true })
-      return items
-    }
-
-    set({ items: allItems, isLoaded: true })
-    return allItems
+    await enforceHistoryLimit()
+    const items = await db.clipboardItems.orderBy("createdAt").reverse().toArray()
+    set({ items, isLoaded: true })
+    return items
   },
 
-  addClipboardItem: async (item) => {
-    const timestamp = Date.now()
-    const clipboardItem: ClipboardItem = {
-      id: generateClipboardItemId(),
-      ...item,
-      createdAt: timestamp,
-      updatedAt: timestamp
-    } as ClipboardItem
+  captureTextItem: async ({ content, source }) => {
+    let result: CaptureTextResult | undefined
 
     await db.transaction("rw", db.clipboardItems, async () => {
-      await db.clipboardItems.put(clipboardItem)
-      const totalCount = await db.clipboardItems.count()
-      if (totalCount > 100) {
-        const overflowIds = await db.clipboardItems
-          .orderBy("createdAt")
-          .limit(totalCount - 100)
-          .keys()
+      const now = Date.now()
+      const existing = (await db.clipboardItems
+        .filter((item) => item.type === "text" && item.content === content)
+        .first()) as ClipboardTextItem | undefined
 
-        await db.clipboardItems.bulkDelete(overflowIds)
+      if (existing) {
+        // Re-copied text moves back to the top.
+        const bumped: ClipboardTextItem = {
+          ...existing,
+          createdAt: now,
+          updatedAt: now,
+          source: source ?? existing.source
+        }
+        await db.clipboardItems.put(bumped)
+        result = { item: bumped, duplicate: true }
+      } else {
+        const created: ClipboardTextItem = {
+          id: generateClipboardItemId(),
+          type: "text",
+          content,
+          source,
+          pinned: false,
+          createdAt: now,
+          updatedAt: now
+        }
+        await db.clipboardItems.add(created)
+        result = { item: created, duplicate: false }
       }
+
+      await enforceHistoryLimit()
     })
 
-    set((state) => {
-      const nextItems = [clipboardItem, ...state.items]
-        .sort((first, second) => second.createdAt - first.createdAt)
-        .slice(0, 100)
-
-      return { items: nextItems }
-    })
-
-    return clipboardItem
+    await get().loadClipboardItems()
+    return result!
   },
 
   updateClipboardItem: async (id, changes) => {
@@ -123,22 +143,36 @@ export const useClipboardStore = create<ClipboardStoreState>((set, get) => ({
     set({ items: [], activeItemId: null })
   },
 
-  importClipboardItems: async (items) => {
-    if (items.length === 0) return 0
+  importClipboardItems: async (data) => {
+    let toInsert: ClipboardTextItem[] = []
+    let duplicates = 0
+    let invalid = 0
+    let removedIds: string[] = []
 
     await db.transaction("rw", db.clipboardItems, async () => {
-      await db.clipboardItems.bulkPut(items)
+      const existing = await db.clipboardItems.toArray()
+      const prepared = prepareImport(data, existing)
+      toInsert = prepared.toInsert
+      duplicates = prepared.duplicates
+      invalid = prepared.invalid
+
+      if (toInsert.length > 0) {
+        await db.clipboardItems.bulkAdd(toInsert)
+      }
+
+      removedIds = await enforceHistoryLimit()
     })
 
-    // Reload full list from DB to ensure consistency
-    const allItems = await db.clipboardItems.orderBy("createdAt").reverse().toArray()
-    const trimmed = allItems.slice(0, 100)
-    if (allItems.length > 100) {
-      const overflowIds = allItems.slice(100).map((i) => i.id)
-      await db.clipboardItems.bulkDelete(overflowIds)
-    }
+    const insertedIds = new Set(toInsert.map((item) => item.id))
+    const trimmed = removedIds.filter((id) => insertedIds.has(id)).length
 
-    set({ items: trimmed, isLoaded: true })
-    return items.length
+    await get().loadClipboardItems()
+    return {
+      imported: toInsert.length - trimmed,
+      duplicates,
+      invalid,
+      trimmed,
+      evictedExisting: removedIds.length - trimmed
+    }
   }
 }))

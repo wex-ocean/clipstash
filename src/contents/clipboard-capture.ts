@@ -1,4 +1,5 @@
 import type { ClipboardCaptureMessage, ClipboardCaptureResponse } from "../shared/clipboard-messages"
+import { MAX_ITEM_CONTENT_CHARS } from "../shared/limits"
 
 export const config = {
   matches: ["<all_urls>"],
@@ -11,15 +12,13 @@ let lastSentText = ""
 let lastSentAt = 0
 
 function extractCopyText(event: ClipboardEvent): string | null {
-  if (event.clipboardData) {
-    const text = event.clipboardData.getData("text/plain")
-    if (text?.trim()) {
-      return text.trim()
-    }
+  const fromEvent = event.clipboardData?.getData("text/plain")
+  if (fromEvent && fromEvent.trim()) {
+    return fromEvent
   }
 
-  const selection = window.getSelection()?.toString().trim()
-  return selection || null
+  const selection = window.getSelection()?.toString()
+  return selection && selection.trim() ? selection : null
 }
 
 function shouldSendCapture(text: string): boolean {
@@ -60,7 +59,11 @@ async function sendClipboardCapture(text: string) {
 
 function handleCopy(event: ClipboardEvent) {
   const text = extractCopyText(event)
-  if (!text || !shouldSendCapture(text)) {
+  if (
+    !text ||
+    text.length > MAX_ITEM_CONTENT_CHARS ||
+    !shouldSendCapture(text)
+  ) {
     return
   }
 

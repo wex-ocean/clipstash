@@ -67,7 +67,7 @@ function IndexPopup() {
     setStatusTone(tone)
     toastTimerRef.current = window.setTimeout(() => {
       setStatusMessage(null)
-    }, 2200)
+    }, Math.min(6000, Math.max(2200, message.length * 60)))
   }
 
   async function handleCopy(item: ClipboardItem) {

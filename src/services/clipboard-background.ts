@@ -1,43 +1,36 @@
 import { openDatabase } from "../db/clipstash-db"
+import { validateCapturePayload } from "../shared/clipboard-validation"
+import type {
+  ClipboardCaptureMessage,
+  ClipboardCaptureResponse
+} from "../shared/clipboard-messages"
 import { useClipboardStore } from "../store/clipboard-store"
-import type { ClipboardCaptureMessage, ClipboardCaptureResponse } from "../shared/clipboard-messages"
-import type { ClipboardItem } from "../types/clipboard"
 
 export async function initializeClipboardBackground() {
   await openDatabase()
 }
 
-function isTextDuplicate(content: string, items: ClipboardItem[]): boolean {
-  return items.some(
-    (item) => item.type === "text" && item.content === content
-  )
-}
-
 export async function handleClipboardCapture(
   message: ClipboardCaptureMessage
 ): Promise<ClipboardCaptureResponse> {
-  const store = useClipboardStore.getState()
+  const validated = validateCapturePayload(message?.payload)
+  if (validated.ok === false) {
+    return {
+      success: false,
+      duplicate: false,
+      error: validated.error
+    }
+  }
 
   try {
-    const existingItems = await store.loadClipboardItems()
-    if (isTextDuplicate(message.payload.content, existingItems)) {
-      return {
-        success: true,
-        duplicate: true
-      }
-    }
-
-    const created = await store.addClipboardItem({
-      type: "text",
-      content: message.payload.content,
-      pinned: false,
-      source: message.payload.source
-    })
+    const { item, duplicate } = await useClipboardStore
+      .getState()
+      .captureTextItem(validated.value)
 
     return {
       success: true,
-      duplicate: false,
-      itemId: created.id
+      duplicate,
+      itemId: item.id
     }
   } catch (error) {
     return {

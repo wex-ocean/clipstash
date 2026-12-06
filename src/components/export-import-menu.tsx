@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { useClipboardStore } from "../store/clipboard-store"
 import {
+  assertImportFileSize,
   buildExportPayload,
   downloadExportFile,
+  formatImportSummary,
   parseExportFile,
-  prepareImport,
   readFileAsText
 } from "../services/clipboard-export-import"
 import { ExportIcon, ImportIcon, MoreIcon } from "./icons"
@@ -63,7 +64,7 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
 
     event.target.value = ""
 
-    if (!file.name.endsWith(".json")) {
+    if (!file.name.toLowerCase().endsWith(".json")) {
       onStatusMessage("Please select a .json file", "error")
       return
     }
@@ -71,21 +72,14 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
     setIsImporting(true)
 
     try {
+      assertImportFileSize(file.size)
       const text = await readFileAsText(file)
-      const exportData = parseExportFile(text)
-      const { toInsert, skipped, errors } = prepareImport(exportData, items)
-
-      if (toInsert.length === 0) {
-        const reason = skipped > 0 ? "All items already exist" : "No valid items found"
-        onStatusMessage(reason, "info")
-        return
-      }
-
-      const count = await importClipboardItems(toInsert)
-      let msg = `Imported ${count} item${count !== 1 ? "s" : ""}`
-      if (skipped > 0) msg += `, ${skipped} skipped (duplicates)`
-      if (errors.length > 0) msg += `, ${errors.length} error${errors.length !== 1 ? "s" : ""}`
-      onStatusMessage(msg, "success")
+      const parsed = parseExportFile(text)
+      const summary = await importClipboardItems(parsed)
+      onStatusMessage(
+        formatImportSummary(summary),
+        summary.imported > 0 ? "success" : "info"
+      )
     } catch (err) {
       const message = err instanceof Error ? err.message : "Import failed"
       onStatusMessage(message, "error")

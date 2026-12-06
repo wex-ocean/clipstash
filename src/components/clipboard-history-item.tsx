@@ -43,7 +43,7 @@ export function ClipboardHistoryItem({ item, onCopy, onPin, onDelete, isCopying 
     <article className="rounded-[24px] border border-white/10 bg-[#14101E]/90 p-4 shadow-[0_18px_45px_rgba(0,0,0,0.28)] transition duration-200 hover:-translate-y-0.5 hover:border-[#4DA3FF]/20 hover:bg-[#1B1334]/95">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="max-h-20 overflow-hidden text-[14px] leading-7 text-slate-100">{getItemLabel(item)}</p>
+          <p className="max-h-20 overflow-hidden whitespace-pre-wrap break-words text-[14px] leading-7 text-slate-100">{getItemLabel(item)}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
             <span className="inline-flex items-center gap-2 rounded-full bg-white/5 px-2.5 py-1 font-medium text-slate-300">
               <ClockIcon className="h-3.5 w-3.5 text-[#6BCBFF]" />
