@@ -8,7 +8,7 @@ export function getClipboardSearchText(item: ClipboardItem): string {
   }
 
   if (item.type === "image") {
-    fields.push(item.altText ?? "", item.imageDataUrl)
+    fields.push(item.altText ?? "")
   }
 
   if (item.type === "unknown") {

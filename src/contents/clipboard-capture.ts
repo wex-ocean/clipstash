@@ -1,4 +1,5 @@
 import type { PlasmoCSConfig } from "plasmo"
+
 import { extractCopyTextFromEvent } from "../shared/capture-helpers"
 import { CLIPSTASH_WRITE_TEXT_EVENT } from "../shared/clipboard-events"
 import type {

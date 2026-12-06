@@ -1,32 +1,102 @@
-import { useEffect, useMemo, useRef, useState } from "react"
-import { useClipboardStore } from "./src/store/clipboard-store"
-import { ClipboardSearch } from "./src/components/clipboard-search"
+import { liveQuery } from "dexie"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+
 import { ClipboardHistoryItem } from "./src/components/clipboard-history-item"
+import { ClipboardSearch } from "./src/components/clipboard-search"
 import { ExportImportMenu } from "./src/components/export-import-menu"
-import { ClipstashLogoIcon, FilterIcon, SparkIcon } from "./src/components/icons"
-import { copyTextToClipboard, getClipboardSearchText } from "./src/utils/clipboard-utils"
-import type { ClipboardItem } from "./src/types/clipboard"
+import {
+  ClipstashLogoIcon,
+  FilterIcon,
+  SparkIcon
+} from "./src/components/icons"
+import { listClipboardItems } from "./src/db/clipboard-repository"
+import { useClipboardStore } from "./src/store/clipboard-store"
+
 import "./src/styles/globals.css"
+
+import type { ClipboardItem } from "./src/types/clipboard"
+import {
+  copyTextToClipboard,
+  getClipboardSearchText
+} from "./src/utils/clipboard-utils"
 
 function IndexPopup() {
   const items = useClipboardStore((state) => state.items)
-  const loadClipboardItems = useClipboardStore((state) => state.loadClipboardItems)
-  const deleteClipboardItem = useClipboardStore((state) => state.deleteClipboardItem)
-  const toggleClipboardItemPin = useClipboardStore((state) => state.toggleClipboardItemPin)
-  const clearClipboardItems = useClipboardStore((state) => state.clearClipboardItems)
+  const setItems = useClipboardStore((state) => state.setItems)
+  const loadClipboardItems = useClipboardStore(
+    (state) => state.loadClipboardItems
+  )
+  const deleteClipboardItem = useClipboardStore(
+    (state) => state.deleteClipboardItem
+  )
+  const toggleClipboardItemPin = useClipboardStore(
+    (state) => state.toggleClipboardItemPin
+  )
+  const clearClipboardItems = useClipboardStore(
+    (state) => state.clearClipboardItems
+  )
 
   const [searchTerm, setSearchTerm] = useState("")
   const [showPinnedOnly, setShowPinnedOnly] = useState(false)
   const [copyingId, setCopyingId] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
-  const [statusTone, setStatusTone] = useState<"info" | "success" | "error">("info")
+  const [statusTone, setStatusTone] = useState<"info" | "success" | "error">(
+    "info"
+  )
   const toastTimerRef = useRef<number | null>(null)
 
+  const showToast = useCallback(
+    (message: string, tone: "info" | "success" | "error" = "info") => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+
+      setStatusMessage(message)
+      setStatusTone(tone)
+      toastTimerRef.current = window.setTimeout(
+        () => {
+          setStatusMessage(null)
+        },
+        Math.min(6000, Math.max(2200, message.length * 60))
+      )
+    },
+    []
+  )
+
   useEffect(() => {
-    loadClipboardItems().catch(() => {
-      showToast("Unable to load clipboard history", "error")
+    const subscription = liveQuery(() => listClipboardItems()).subscribe({
+      next: (nextItems) => {
+        setItems(nextItems)
+      },
+      error: () => {
+        showToast("Unable to load clipboard history", "error")
+      }
     })
-  }, [loadClipboardItems])
+
+    const hasRuntimeListener =
+      typeof chrome !== "undefined" && Boolean(chrome.runtime?.onMessage)
+
+    const handleRuntimeMessage = (message: unknown) => {
+      if (
+        typeof message === "object" &&
+        message !== null &&
+        (message as { type?: unknown }).type === "clipboard/changed"
+      ) {
+        loadClipboardItems().catch(() => {})
+      }
+    }
+
+    if (hasRuntimeListener) {
+      chrome.runtime.onMessage.addListener(handleRuntimeMessage)
+    }
+
+    return () => {
+      subscription.unsubscribe()
+      if (hasRuntimeListener) {
+        chrome.runtime.onMessage.removeListener(handleRuntimeMessage)
+      }
+    }
+  }, [loadClipboardItems, setItems, showToast])
 
   useEffect(() => {
     return () => {
@@ -47,7 +117,9 @@ function IndexPopup() {
         return b.createdAt - a.createdAt
       })
       .filter((item) => {
-        const matchesSearch = normalized.length === 0 || getClipboardSearchText(item).includes(normalized)
+        const matchesSearch =
+          normalized.length === 0 ||
+          getClipboardSearchText(item).includes(normalized)
         const matchesPinned = !showPinnedOnly || item.pinned
         return matchesSearch && matchesPinned
       })
@@ -57,18 +129,6 @@ function IndexPopup() {
 
   const pinnedItems = filteredItems.filter((item) => item.pinned)
   const recentItems = filteredItems.filter((item) => !item.pinned)
-
-  function showToast(message: string, tone: "info" | "success" | "error" = "info") {
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current)
-    }
-
-    setStatusMessage(message)
-    setStatusTone(tone)
-    toastTimerRef.current = window.setTimeout(() => {
-      setStatusMessage(null)
-    }, Math.min(6000, Math.max(2200, message.length * 60)))
-  }
 
   async function handleCopy(item: ClipboardItem) {
     if (item.type !== "text") {
@@ -88,7 +148,9 @@ function IndexPopup() {
   }
 
   function handleDelete(id: string) {
-    deleteClipboardItem(id)
+    deleteClipboardItem(id).catch(() => {
+      showToast("Unable to delete item", "error")
+    })
   }
 
   function handlePinToggle(id: string) {
@@ -98,7 +160,9 @@ function IndexPopup() {
   }
 
   function handleClearAll() {
-    const confirmed = window.confirm("Clear all clipboard history? This cannot be undone.")
+    const confirmed = window.confirm(
+      "Clear all clipboard history? This cannot be undone."
+    )
     if (!confirmed) {
       return
     }
@@ -118,7 +182,9 @@ function IndexPopup() {
                 <ClipstashLogoIcon className="h-7 w-7" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-[18px] font-semibold tracking-tight text-white">Clipstash</h1>
+                <h1 className="text-[18px] font-semibold tracking-tight text-white">
+                  Clipstash
+                </h1>
                 <p className="mt-1 text-[11px] font-medium uppercase tracking-[0.28em] text-slate-300">
                   Clipboard productivity
                 </p>
@@ -138,13 +204,14 @@ function IndexPopup() {
           </div>
           <div className="flex items-center gap-2">
             <ExportImportMenu
-              onStatusMessage={(message, tone = "info") => showToast(message, tone)}
+              onStatusMessage={(message, tone = "info") =>
+                showToast(message, tone)
+              }
             />
             <button
               type="button"
               onClick={handleClearAll}
-              className="rounded-full border border-[#6BCBFF]/20 bg-[#14101D] px-4 py-2 text-[12px] font-semibold text-[#E6F3FF] transition duration-200 hover:border-[#6BCBFF]/40 hover:bg-[#1D1336]"
-            >
+              className="rounded-full border border-[#6BCBFF]/20 bg-[#14101D] px-4 py-2 text-[12px] font-semibold text-[#E6F3FF] transition duration-200 hover:border-[#6BCBFF]/40 hover:bg-[#1D1336]">
               Clear all
             </button>
           </div>
@@ -163,8 +230,7 @@ function IndexPopup() {
               showPinnedOnly
                 ? "bg-gradient-to-r from-[#4DA3FF] to-[#6BCBFF] text-[#04172F] shadow-[0_16px_40px_rgba(77,163,255,0.25)]"
                 : "border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-            }`}
-          >
+            }`}>
             <FilterIcon className="h-4 w-4" />
             {showPinnedOnly ? "Favorites only" : "All items"}
           </button>
@@ -182,8 +248,7 @@ function IndexPopup() {
                   ? "border-[#FF5C8A]/20 bg-[#30132A]/95 text-[#FFC6D1]"
                   : "border-[#FFFFFF]/10 bg-[#13101E]/90 text-slate-200"
             }`}
-            role="status"
-          >
+            role="status">
             <SparkIcon className="h-4 w-4 text-[#4DA3FF]" />
             <span>{statusMessage}</span>
           </div>
@@ -195,7 +260,9 @@ function IndexPopup() {
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[20px] bg-white/10 text-[#6BCBFF] shadow-[0_24px_70px_rgba(77,163,255,0.12)]">
                 <SparkIcon className="h-6 w-6" />
               </div>
-              <h2 className="mt-4 text-base font-semibold text-white">Nothing to show yet</h2>
+              <h2 className="mt-4 text-base font-semibold text-white">
+                Nothing to show yet
+              </h2>
               <p className="mt-2 text-sm leading-6 text-slate-400">
                 {showPinnedOnly
                   ? "No favorites saved yet. Pin a clipboard item to keep it handy."

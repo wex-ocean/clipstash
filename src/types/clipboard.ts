@@ -26,7 +26,7 @@ export interface ClipboardUnknownItem extends ClipboardItemBase {
   rawData?: string
 }
 
-export type ClipboardItem = ClipboardTextItem | ClipboardImageItem | ClipboardUnknownItem
-
-export type ClipboardItemCreateInput = Omit<ClipboardItem, "id" | "createdAt" | "updatedAt">
-export type ClipboardItemUpdate = Partial<Omit<ClipboardItem, "id" | "createdAt">>
+export type ClipboardItem =
+  | ClipboardTextItem
+  | ClipboardImageItem
+  | ClipboardUnknownItem

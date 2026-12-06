@@ -1,4 +1,5 @@
 import type { ChangeEvent } from "react"
+
 import { SearchIcon } from "./icons"
 
 interface ClipboardSearchProps {

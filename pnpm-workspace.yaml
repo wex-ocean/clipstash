@@ -1,13 +1,13 @@
 allowBuilds:
-  '@parcel/watcher': false
-  '@swc/core': true
+  "@parcel/watcher": false
+  "@swc/core": true
   esbuild: false
   lmdb: false
   msgpackr-extract: false
   sharp: false
 onlyBuiltDependencies:
-  - '@parcel/watcher'
-  - '@swc/core'
+  - "@parcel/watcher"
+  - "@swc/core"
   - esbuild
   - lmdb
   - msgpackr-extract

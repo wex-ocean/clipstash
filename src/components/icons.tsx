@@ -4,7 +4,10 @@ interface IconProps {
   className?: string
 }
 
-function IconShell({ className, children }: IconProps & { children: ReactNode }) {
+function IconShell({
+  className,
+  children
+}: IconProps & { children: ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -14,8 +17,7 @@ function IconShell({ className, children }: IconProps & { children: ReactNode })
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
-      aria-hidden="true"
-    >
+      aria-hidden="true">
       {children}
     </svg>
   )
@@ -23,28 +25,67 @@ function IconShell({ className, children }: IconProps & { children: ReactNode })
 
 export function ClipstashLogoIcon({ className }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      className={className}
+      aria-hidden="true">
       <defs>
-        <linearGradient id="clipstash-logo-fill" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id="clipstash-logo-fill"
+          x1="4"
+          y1="4"
+          x2="20"
+          y2="20"
+          gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#6BCBFF" />
           <stop offset="55%" stopColor="#4DA3FF" />
           <stop offset="100%" stopColor="#24124D" />
         </linearGradient>
-        <linearGradient id="clipstash-logo-stroke" x1="6" y1="7" x2="18" y2="17" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id="clipstash-logo-stroke"
+          x1="6"
+          y1="7"
+          x2="18"
+          y2="17"
+          gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#EAF6FF" />
           <stop offset="100%" stopColor="#93D8FF" />
         </linearGradient>
       </defs>
-      <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5.4" fill="url(#clipstash-logo-fill)" opacity="0.95" />
+      <rect
+        x="3.2"
+        y="3.2"
+        width="17.6"
+        height="17.6"
+        rx="5.4"
+        fill="url(#clipstash-logo-fill)"
+        opacity="0.95"
+      />
       <path
         d="M8.4 8.1h6.4c1.2 0 2.2 1 2.2 2.2v3.4c0 1.2-1 2.2-2.2 2.2H8.4c-1.2 0-2.2-1-2.2-2.2v-3.4c0-1.2 1-2.2 2.2-2.2Z"
         fill="none"
         stroke="url(#clipstash-logo-stroke)"
         strokeWidth="1.5"
       />
-      <path d="M8.4 10.3h4.9" stroke="white" strokeOpacity="0.92" strokeWidth="1.5" />
-      <path d="M8.4 13.2h3.2" stroke="white" strokeOpacity="0.82" strokeWidth="1.5" />
-      <path d="M15.1 8.8 17.4 6.5" stroke="#EAF6FF" strokeWidth="1.3" strokeLinecap="round" />
+      <path
+        d="M8.4 10.3h4.9"
+        stroke="white"
+        strokeOpacity="0.92"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M8.4 13.2h3.2"
+        stroke="white"
+        strokeOpacity="0.82"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M15.1 8.8 17.4 6.5"
+        stroke="#EAF6FF"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
     </svg>
   )
 }
@@ -143,14 +184,6 @@ export function ImportIcon({ className }: IconProps) {
       <path d="M12 20.5V9.1" />
       <path d="m7.2 14.2 4.8-4.6 4.8 4.6" />
       <path d="M5.5 4.8h13" />
-    </IconShell>
-  )
-}
-
-export function CheckIcon({ className }: IconProps) {
-  return (
-    <IconShell className={className}>
-      <path d="m5.4 12.2 4 4 9.2-9.2" />
     </IconShell>
   )
 }

@@ -1,4 +1,7 @@
-export function installWriteTextHook(eventName: string, maxChars: number): void {
+export function installWriteTextHook(
+  eventName: string,
+  maxChars: number
+): void {
   const win = window as unknown as Record<string, unknown>
   const patchFlag = "__clipstashWriteTextPatched__"
   if (win[patchFlag]) {

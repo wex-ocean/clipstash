@@ -1,4 +1,7 @@
-import { normalizeSource, validateTextContent } from "../shared/clipboard-validation"
+import {
+  normalizeSource,
+  validateTextContent
+} from "../shared/clipboard-validation"
 import { MAX_IMPORT_FILE_BYTES, MAX_IMPORT_ITEMS } from "../shared/limits"
 import type { ClipboardItem, ClipboardTextItem } from "../types/clipboard"
 
@@ -35,7 +38,9 @@ export interface ImportSummary {
 // Export
 // ---------------------------------------------------------------------------
 
-export function buildExportPayload(items: ClipboardItem[]): ClipstashExportData {
+export function buildExportPayload(
+  items: ClipboardItem[]
+): ClipstashExportData {
   return {
     version: EXPORT_FORMAT_VERSION,
     exportedAt: new Date().toISOString(),
@@ -49,10 +54,7 @@ export function downloadExportFile(data: ClipstashExportData): void {
   const blob = new Blob([json], { type: "application/json" })
   const url = URL.createObjectURL(blob)
 
-  const timestamp = new Date()
-    .toISOString()
-    .replace(/[:.]/g, "-")
-    .slice(0, 19)
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)
 
   const anchor = document.createElement("a")
   anchor.href = url

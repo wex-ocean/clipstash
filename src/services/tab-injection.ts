@@ -39,10 +39,7 @@ export async function injectIntoOpenTabs(): Promise<void> {
 
   const manifest = chrome.runtime.getManifest()
   const isolatedFiles = (manifest.content_scripts ?? [])
-    .filter(
-      (script) =>
-        (script as { world?: string }).world !== "MAIN"
-    )
+    .filter((script) => (script as { world?: string }).world !== "MAIN")
     .flatMap((script) => script.js ?? [])
 
   const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] })

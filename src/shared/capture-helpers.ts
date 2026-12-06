@@ -24,7 +24,8 @@ export function isPasswordField(el: Element | null): boolean {
   }
 
   const input = el as HTMLInputElement
-  const propType = typeof input.type === "string" ? input.type.toLowerCase() : ""
+  const propType =
+    typeof input.type === "string" ? input.type.toLowerCase() : ""
   if (propType === "password") {
     return true
   }

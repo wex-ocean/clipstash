@@ -1,4 +1,5 @@
 import Dexie, { type Table } from "dexie"
+
 import type { ClipboardItem } from "../types/clipboard"
 
 export class ClipstashDatabase extends Dexie {

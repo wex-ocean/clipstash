@@ -1,4 +1,5 @@
 import type { PlasmoCSConfig } from "plasmo"
+
 import { CLIPSTASH_WRITE_TEXT_EVENT } from "../shared/clipboard-events"
 import { installWriteTextHook } from "../shared/install-write-text-hook"
 import { MAX_ITEM_CONTENT_CHARS } from "../shared/limits"

@@ -1,12 +1,9 @@
 import {
-  handleClipboardCapture,
+  handleClipboardMessage,
   initializeClipboardBackground
 } from "./services/clipboard-background"
 import { injectIntoOpenTabs } from "./services/tab-injection"
-import type {
-  ClipboardCaptureMessage,
-  ClipboardCaptureResponse
-} from "./shared/clipboard-messages"
+import { isClipboardRequestMessage } from "./shared/clipboard-messages"
 
 initializeClipboardBackground().catch((error) => {
   console.error("Clipstash background init failed", error)
@@ -21,16 +18,14 @@ chrome.runtime.onInstalled.addListener((details) => {
 })
 
 chrome.runtime.onMessage.addListener(
-  (message: ClipboardCaptureMessage, sender, sendResponse) => {
-    if (message?.type !== "clipboard/capture") {
+  (message: unknown, _sender, sendResponse) => {
+    if (!isClipboardRequestMessage(message)) {
       return false
     }
 
-    handleClipboardCapture(message).then(
-      (response: ClipboardCaptureResponse) => {
-        sendResponse(response)
-      }
-    )
+    handleClipboardMessage(message).then((response) => {
+      sendResponse(response)
+    })
 
     return true
   }
