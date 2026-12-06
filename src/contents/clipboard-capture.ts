@@ -1,25 +1,22 @@
-import type { ClipboardCaptureMessage, ClipboardCaptureResponse } from "../shared/clipboard-messages"
+import type { PlasmoCSConfig } from "plasmo"
+import { extractCopyTextFromEvent } from "../shared/capture-helpers"
+import { CLIPSTASH_WRITE_TEXT_EVENT } from "../shared/clipboard-events"
+import type {
+  ClipboardCaptureMessage,
+  ClipboardCaptureResponse
+} from "../shared/clipboard-messages"
 import { MAX_ITEM_CONTENT_CHARS } from "../shared/limits"
 
-export const config = {
+export const config: PlasmoCSConfig = {
   matches: ["<all_urls>"],
   all_frames: false,
   run_at: "document_idle"
 }
 
+const INIT_FLAG = "__clipstashCaptureInitialized__"
 const MAX_DUPLICATE_WINDOW_MS = 500
 let lastSentText = ""
 let lastSentAt = 0
-
-function extractCopyText(event: ClipboardEvent): string | null {
-  const fromEvent = event.clipboardData?.getData("text/plain")
-  if (fromEvent && fromEvent.trim()) {
-    return fromEvent
-  }
-
-  const selection = window.getSelection()?.toString()
-  return selection && selection.trim() ? selection : null
-}
 
 function shouldSendCapture(text: string): boolean {
   const now = Date.now()
@@ -42,25 +39,33 @@ async function sendClipboardCapture(text: string) {
   }
 
   return new Promise<ClipboardCaptureResponse>((resolve) => {
-    chrome.runtime.sendMessage(message, (response) => {
-      if (chrome.runtime.lastError) {
-        resolve({
-          success: false,
-          duplicate: false,
-          error: chrome.runtime.lastError.message
-        })
-        return
-      }
+    try {
+      chrome.runtime.sendMessage(message, (response) => {
+        if (chrome.runtime.lastError) {
+          resolve({
+            success: false,
+            duplicate: false,
+            error: chrome.runtime.lastError.message
+          })
+          return
+        }
 
-      resolve(response as ClipboardCaptureResponse)
-    })
+        resolve(response as ClipboardCaptureResponse)
+      })
+    } catch (error) {
+      resolve({
+        success: false,
+        duplicate: false,
+        error: error instanceof Error ? error.message : "sendMessage failed"
+      })
+    }
   })
 }
 
-function handleCopy(event: ClipboardEvent) {
-  const text = extractCopyText(event)
+function captureText(text: string | null) {
   if (
     !text ||
+    text.trim().length === 0 ||
     text.length > MAX_ITEM_CONTENT_CHARS ||
     !shouldSendCapture(text)
   ) {
@@ -72,4 +77,20 @@ function handleCopy(event: ClipboardEvent) {
   })
 }
 
-document.addEventListener("copy", handleCopy, true)
+function handleCopy(event: ClipboardEvent) {
+  captureText(extractCopyTextFromEvent(event))
+}
+
+function handleWriteTextEvent(event: Event) {
+  const detail = (event as CustomEvent<unknown>).detail
+  if (typeof detail === "string") {
+    captureText(detail)
+  }
+}
+
+const globalRecord = globalThis as unknown as Record<string, unknown>
+if (!globalRecord[INIT_FLAG]) {
+  globalRecord[INIT_FLAG] = true
+  document.addEventListener("copy", handleCopy, true)
+  window.addEventListener(CLIPSTASH_WRITE_TEXT_EVENT, handleWriteTextEvent)
+}
