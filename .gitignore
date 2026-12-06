@@ -31,6 +31,7 @@ dist/
 
 # typescript
 .tsbuildinfo
+*.tsbuildinfo
 
 # local browser profiles & test artifacts
 .chrome-smoke-profile/
