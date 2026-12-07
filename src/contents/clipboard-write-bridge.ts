@@ -5,7 +5,7 @@ import { installWriteTextHook } from "../shared/install-write-text-hook"
 import { MAX_ITEM_CONTENT_CHARS } from "../shared/limits"
 
 export const config: PlasmoCSConfig = {
-  matches: ["<all_urls>"],
+  matches: ["http://*/*", "https://*/*"],
   all_frames: false,
   run_at: "document_start",
   world: "MAIN"

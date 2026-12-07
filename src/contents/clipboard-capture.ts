@@ -11,7 +11,7 @@ import { MAX_ITEM_CONTENT_CHARS } from "../shared/limits"
 import { isSiteExcluded } from "../shared/site-exclusion"
 
 export const config: PlasmoCSConfig = {
-  matches: ["<all_urls>"],
+  matches: ["http://*/*", "https://*/*"],
   all_frames: false,
   run_at: "document_idle"
 }
