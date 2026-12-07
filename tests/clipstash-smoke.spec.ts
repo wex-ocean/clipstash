@@ -69,10 +69,10 @@ test("Clipstash E2E smoke test", async () => {
     const popupUrl = `chrome-extension://${extensionId}/popup.html`
     const optionsUrl = `chrome-extension://${extensionId}/options.html`
 
-    // Open popup first and keep it open to verify live updates
+    // Open popup first and verify empty state
     const popup = await context.newPage()
     await popup.goto(popupUrl, { waitUntil: "domcontentloaded" })
-    await expect(popup.getByText("Nothing to show yet")).toBeVisible({
+    await expect(popup.getByText("No clipboard history yet")).toBeVisible({
       timeout: 15000
     })
 
@@ -118,30 +118,33 @@ test("Clipstash E2E smoke test", async () => {
     await expect(popup.getByText("top-secret-password")).toHaveCount(0)
 
     // 5. Search filter
-    const searchInput = popup.getByPlaceholder("Search clipboard history")
+    const searchInput = popup.getByPlaceholder("Search history...")
     await searchInput.fill("answer")
     await expect(popup.getByText("const answer = 42;")).toBeVisible()
     await expect(popup.getByText("input-field-value")).toHaveCount(0)
     await searchInput.fill("")
 
-    // 6. Copy button in popup
-    await popup.getByRole("button", { name: "Copy" }).first().click()
-    await expect(popup.getByText("Copied to clipboard")).toBeVisible({
-      timeout: 10000
-    })
+    // 6. Click row to copy -> shows inline Copied indicator
+    await popup.getByRole("option").first().click()
+    await expect(popup.getByText("Copied")).toBeVisible({ timeout: 10000 })
 
-    // 7. Pin item
-    await popup.getByRole("button", { name: "Pin" }).first().click()
+    // 7. Pin via keyboard ('p') and test Pinned tab
+    await popup.getByRole("option").first().focus()
+    await popup.keyboard.press("p")
     await expect(popup.getByRole("heading", { name: "Pinned" })).toBeVisible({
       timeout: 10000
     })
-    await expect(
-      popup.getByRole("button", { name: "Unpin" }).first()
-    ).toBeVisible()
+
+    await popup.getByRole("tab", { name: /^Pinned/ }).click()
+    await expect(popup.getByRole("option")).toHaveCount(1)
+    await popup.getByRole("tab", { name: "All" }).click()
+    await expect(popup.getByRole("option")).toHaveCount(3)
 
     // 8. Pause toggle prevents new captures until resumed
-    await popup.getByRole("button", { name: "Pause" }).click()
-    await expect(popup.getByText(/Capture is paused/)).toBeVisible({
+    await popup.getByRole("button", { name: "Pause capture" }).click()
+    await expect(
+      popup.getByText("Capture paused", { exact: true })
+    ).toBeVisible({
       timeout: 10000
     })
 
@@ -151,26 +154,49 @@ test("Clipstash E2E smoke test", async () => {
     await page.waitForTimeout(300)
     await expect(popup.getByText("ignored-while-paused")).toHaveCount(0)
 
-    await popup.getByRole("button", { name: "Resume" }).first().click()
-    await expect(popup.getByText(/Capture is paused/)).toHaveCount(0)
+    await popup.getByRole("button", { name: "Resume", exact: true }).click()
+    await expect(
+      popup.getByText("Capture paused", { exact: true })
+    ).toHaveCount(0)
 
-    // 9. Delete all items
-    while ((await popup.getByRole("button", { name: "Delete" }).count()) > 0) {
-      await popup.getByRole("button", { name: "Delete" }).first().click()
+    // 9. More menu opens with Export, Import, Clear all
+    await popup.getByRole("button", { name: "More actions" }).click()
+    await expect(
+      popup.getByRole("menuitem", { name: "Export history" })
+    ).toBeVisible()
+    await expect(
+      popup.getByRole("menuitem", { name: "Import history" })
+    ).toBeVisible()
+    await expect(
+      popup.getByRole("menuitem", { name: "Clear all" })
+    ).toBeVisible()
+    await popup.keyboard.press("Escape")
+
+    // 10. Delete all items via Delete action buttons
+    while ((await popup.getByRole("option").count()) > 0) {
+      const firstRow = popup.getByRole("option").first()
+      await firstRow.hover()
+      await firstRow.getByRole("button", { name: "Delete item" }).click()
       await popup.waitForTimeout(100)
     }
-    await expect(popup.getByText("Nothing to show yet")).toBeVisible({
+    await expect(popup.getByText("No clipboard history yet")).toBeVisible({
       timeout: 15000
     })
 
-    // 10. Options page loads cleanly
+    // 11. Options page loads cleanly with excluded-sites add/remove
     const optionsPage = await context.newPage()
     await optionsPage.goto(optionsUrl, { waitUntil: "domcontentloaded" })
     await expect(
       optionsPage.getByRole("heading", { name: "Clipstash Settings" })
     ).toBeVisible({ timeout: 15000 })
     await expect(optionsPage.locator("#history-limit")).toBeVisible()
-    await expect(optionsPage.locator("#excluded-sites")).toBeVisible()
+    await optionsPage.locator("#excluded-site-input").fill("*.bank.com")
+    await optionsPage.getByRole("button", { name: "Add" }).click()
+    await expect(
+      optionsPage.getByRole("button", { name: "Remove *.bank.com" })
+    ).toBeVisible()
+    await optionsPage.getByRole("button", { name: "Remove *.bank.com" }).click()
+    await expect(optionsPage.getByText("No excluded sites.")).toBeVisible()
     await expect(
       optionsPage.getByRole("button", { name: "Save settings" })
     ).toBeVisible()

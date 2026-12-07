@@ -16,18 +16,19 @@ import {
   readFileAsText
 } from "../services/clipboard-export-import"
 import { useClipboardStore } from "../store/clipboard-store"
-import { ExportIcon, ImportIcon, MoreIcon } from "./icons"
+import { ExportIcon, ImportIcon, MoreIcon, TrashIcon } from "./icons"
 
-interface ExportImportMenuProps {
+interface MoreMenuProps {
+  onClearAll: () => void
   onStatusMessage: (
     message: string,
     tone?: "info" | "success" | "error"
   ) => void
 }
 
-const MENU_ID = "clipstash-actions-menu"
+const MENU_ID = "clipstash-more-menu"
 
-export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
+export function MoreMenu({ onClearAll, onStatusMessage }: MoreMenuProps) {
   const items = useClipboardStore((state) => state.items)
   const importClipboardItems = useClipboardStore(
     (state) => state.importClipboardItems
@@ -51,9 +52,13 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
 
   useEffect(() => {
     if (isOpen) {
+      const enabledItems = menuItemRefs.current.filter(
+        (el): el is HTMLButtonElement => el !== null && !el.disabled
+      )
       const targetIndex = pendingFocusIndexRef.current ?? 0
       pendingFocusIndexRef.current = null
-      menuItemRefs.current[targetIndex]?.focus()
+      const clampedIndex = Math.min(targetIndex, enabledItems.length - 1)
+      enabledItems[Math.max(0, clampedIndex)]?.focus()
     }
   }, [isOpen])
 
@@ -87,7 +92,7 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
       setIsOpen(true)
     } else if (event.key === "ArrowUp") {
       event.preventDefault()
-      pendingFocusIndexRef.current = 1
+      pendingFocusIndexRef.current = items.length > 0 ? 2 : 1
       setIsOpen(true)
     } else if (event.key === "Escape" && isOpen) {
       event.preventDefault()
@@ -96,14 +101,14 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
   }
 
   function handleMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const itemsList = menuItemRefs.current.filter(
-      (el): el is HTMLButtonElement => el !== null
+    const enabledItems = menuItemRefs.current.filter(
+      (el): el is HTMLButtonElement => el !== null && !el.disabled
     )
-    const count = itemsList.length
+    const count = enabledItems.length
     if (count === 0) return
 
     const activeElement = document.activeElement
-    const currentIndex = itemsList.findIndex((el) => el === activeElement)
+    const currentIndex = enabledItems.findIndex((el) => el === activeElement)
 
     switch (event.key) {
       case "Escape":
@@ -113,23 +118,23 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
       case "ArrowDown": {
         event.preventDefault()
         const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % count
-        itemsList[nextIndex]?.focus()
+        enabledItems[nextIndex]?.focus()
         break
       }
       case "ArrowUp": {
         event.preventDefault()
         const prevIndex =
           currentIndex === -1 ? count - 1 : (currentIndex - 1 + count) % count
-        itemsList[prevIndex]?.focus()
+        enabledItems[prevIndex]?.focus()
         break
       }
       case "Home":
         event.preventDefault()
-        itemsList[0]?.focus()
+        enabledItems[0]?.focus()
         break
       case "End":
         event.preventDefault()
-        itemsList[count - 1]?.focus()
+        enabledItems[count - 1]?.focus()
         break
       case "Tab":
         closeMenu(false)
@@ -160,6 +165,11 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
   function handleImportClick() {
     closeMenu(false)
     fileInputRef.current?.click()
+  }
+
+  function handleClearAllClick() {
+    closeMenu(true)
+    onClearAll()
   }
 
   async function handleFileSelected(event: ChangeEvent<HTMLInputElement>) {
@@ -200,31 +210,26 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeyDown}
         disabled={isImporting}
-        className="inline-flex items-center gap-2 rounded-full border border-[#4DA3FF]/20 bg-[#14101E] px-4 py-2 text-[12px] font-semibold text-[#DDE9FF] transition duration-200 hover:border-[#6BCBFF]/30 hover:bg-[#1A1134] disabled:opacity-60"
-        aria-label="Export or import clipboard history"
+        aria-label="More actions"
+        title="More actions"
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        aria-controls={MENU_ID}>
+        aria-controls={MENU_ID}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors duration-150 hover:bg-hover hover:text-primary disabled:opacity-50">
         {isImporting ? (
-          <span className="inline-flex items-center gap-2">
-            <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/50 border-t-transparent" />
-            Importing…
-          </span>
+          <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-secondary border-t-transparent" />
         ) : (
-          <>
-            <MoreIcon className="h-4 w-4 text-[#4DA3FF]" />
-            Actions
-          </>
+          <MoreIcon className="h-4 w-4" />
         )}
       </button>
 
-      {isOpen && (
+      {isOpen ? (
         <div
           id={MENU_ID}
           role="menu"
           aria-label="Clipboard history actions"
           onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 top-[calc(100%+0.75rem)] z-20 w-56 overflow-hidden rounded-[20px] border border-white/10 bg-[#0E0C16]/95 p-1.5 shadow-[0_24px_70px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+          className="absolute right-0 top-[calc(100%+4px)] z-30 w-44 rounded-lg border border-border-subtle bg-surface p-1 shadow-md">
           <button
             ref={(el) => {
               menuItemRefs.current[0] = el
@@ -233,8 +238,8 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
             role="menuitem"
             tabIndex={-1}
             onClick={handleExport}
-            className="flex w-full items-center gap-2 rounded-[16px] px-4 py-3 text-left text-[13px] font-semibold text-slate-200 transition duration-200 hover:bg-white/5 focus:bg-white/5">
-            <ExportIcon className="h-4 w-4 text-[#6BCBFF]" />
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] font-medium text-primary transition-colors duration-150 hover:bg-hover focus:bg-hover">
+            <ExportIcon className="h-3.5 w-3.5 text-secondary" />
             Export history
           </button>
           <button
@@ -245,12 +250,26 @@ export function ExportImportMenu({ onStatusMessage }: ExportImportMenuProps) {
             role="menuitem"
             tabIndex={-1}
             onClick={handleImportClick}
-            className="mt-1 flex w-full items-center gap-2 rounded-[16px] px-4 py-3 text-left text-[13px] font-semibold text-slate-200 transition duration-200 hover:bg-white/5 focus:bg-white/5">
-            <ImportIcon className="h-4 w-4 text-[#4DA3FF]" />
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] font-medium text-primary transition-colors duration-150 hover:bg-hover focus:bg-hover">
+            <ImportIcon className="h-3.5 w-3.5 text-secondary" />
             Import history
           </button>
+          <div className="my-1 h-px bg-border-subtle" role="separator" />
+          <button
+            ref={(el) => {
+              menuItemRefs.current[2] = el
+            }}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            disabled={items.length === 0}
+            onClick={handleClearAllClick}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] font-medium text-danger-text transition-colors duration-150 hover:bg-danger-soft focus:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-40">
+            <TrashIcon className="h-3.5 w-3.5" />
+            Clear all
+          </button>
         </div>
-      )}
+      ) : null}
 
       <input
         ref={fileInputRef}

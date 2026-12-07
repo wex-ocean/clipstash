@@ -1,18 +1,17 @@
 import { liveQuery } from "dexie"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-
-import { ClipboardHistoryItem } from "./src/components/clipboard-history-item"
-import { ClipboardSearch } from "./src/components/clipboard-search"
-import { ExportImportMenu } from "./src/components/export-import-menu"
 import {
-  ClipstashLogoIcon,
-  FilterIcon,
-  PauseIcon,
-  PlayIcon,
-  SettingsIcon,
-  ShieldIcon,
-  SparkIcon
-} from "./src/components/icons"
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent
+} from "react"
+
+import { ClipboardRow } from "./src/components/clipboard-row"
+import { EmptyState } from "./src/components/empty-state"
+import { Header } from "./src/components/popup-header"
+import { SearchBar, type FilterTab } from "./src/components/search-bar"
 import { listClipboardItems } from "./src/db/clipboard-repository"
 import { updateSettingsViaBackground } from "./src/services/settings-client"
 import {
@@ -25,6 +24,7 @@ import { useClipboardStore } from "./src/store/clipboard-store"
 import "./src/styles/globals.css"
 
 import type { ClipboardItem } from "./src/types/clipboard"
+import { groupClipboardItems } from "./src/utils/clipboard-display"
 import {
   copyTextToClipboard,
   getClipboardSearchText
@@ -49,13 +49,19 @@ function IndexPopup() {
   const [settings, setSettings] = useState<ClipstashSettings>(DEFAULT_SETTINGS)
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
-  const [showPinnedOnly, setShowPinnedOnly] = useState(false)
+  const [activeTab, setActiveTab] = useState<FilterTab>("all")
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [copyingId, setCopyingId] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [statusTone, setStatusTone] = useState<"info" | "success" | "error">(
     "info"
   )
+
   const toastTimerRef = useRef<number | null>(null)
+  const copiedTimerRef = useRef<number | null>(null)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   const showToast = useCallback(
     (message: string, tone: "info" | "success" | "error" = "info") => {
@@ -69,7 +75,7 @@ function IndexPopup() {
         () => {
           setStatusMessage(null)
         },
-        Math.min(6000, Math.max(2200, message.length * 60))
+        Math.min(5000, Math.max(2000, message.length * 55))
       )
     },
     []
@@ -134,32 +140,72 @@ function IndexPopup() {
       if (toastTimerRef.current) {
         window.clearTimeout(toastTimerRef.current)
       }
+      if (copiedTimerRef.current) {
+        window.clearTimeout(copiedTimerRef.current)
+      }
     }
   }, [])
 
+  useEffect(() => {
+    function handleGlobalKeyDown(event: KeyboardEvent) {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) {
+        return
+      }
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName?.toUpperCase()
+      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) {
+        return
+      }
+      event.preventDefault()
+      searchInputRef.current?.focus()
+    }
+
+    window.addEventListener("keydown", handleGlobalKeyDown)
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown)
+  }, [])
+
+  const pinnedTotalCount = useMemo(
+    () => items.filter((item) => item.pinned).length,
+    [items]
+  )
+
   const filteredItems = useMemo(() => {
     const normalized = searchTerm.trim().toLowerCase()
-    const sorted = items
-      .slice()
-      .sort((a, b) => {
-        if (a.pinned !== b.pinned) {
-          return a.pinned ? -1 : 1
-        }
-        return b.createdAt - a.createdAt
-      })
-      .filter((item) => {
-        const matchesSearch =
-          normalized.length === 0 ||
-          getClipboardSearchText(item).includes(normalized)
-        const matchesPinned = !showPinnedOnly || item.pinned
-        return matchesSearch && matchesPinned
-      })
+    return items.filter((item) => {
+      const matchesSearch =
+        normalized.length === 0 ||
+        getClipboardSearchText(item).includes(normalized)
+      const matchesTab = activeTab === "all" || item.pinned
+      return matchesSearch && matchesTab
+    })
+  }, [items, searchTerm, activeTab])
 
-    return sorted
-  }, [items, searchTerm, showPinnedOnly])
+  const groups = useMemo(
+    () => groupClipboardItems(filteredItems),
+    [filteredItems]
+  )
 
-  const pinnedItems = filteredItems.filter((item) => item.pinned)
-  const recentItems = filteredItems.filter((item) => !item.pinned)
+  const orderedVisibleItems = useMemo(
+    () => groups.flatMap((group) => group.items),
+    [groups]
+  )
+
+  const effectiveSelectedId = useMemo(() => {
+    if (
+      selectedId &&
+      orderedVisibleItems.some((item) => item.id === selectedId)
+    ) {
+      return selectedId
+    }
+    return orderedVisibleItems[0]?.id ?? null
+  }, [orderedVisibleItems, selectedId])
+
+  function focusRowByIndex(index: number) {
+    const targetItem = orderedVisibleItems[index]
+    if (!targetItem) return
+    setSelectedId(targetItem.id)
+    rowRefs.current[targetItem.id]?.focus()
+  }
 
   function openOptionsPage() {
     if (typeof chrome !== "undefined" && chrome.runtime?.openOptionsPage) {
@@ -204,7 +250,13 @@ function IndexPopup() {
 
     try {
       await copyTextToClipboard(item.content)
-      showToast("Copied to clipboard", "success")
+      setCopiedId(item.id)
+      if (copiedTimerRef.current) {
+        window.clearTimeout(copiedTimerRef.current)
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedId((current) => (current === item.id ? null : current))
+      }, 1400)
     } catch {
       showToast("Copy failed", "error")
     } finally {
@@ -213,9 +265,25 @@ function IndexPopup() {
   }
 
   function handleDelete(id: string) {
-    deleteClipboardItem(id).catch(() => {
-      showToast("Unable to delete item", "error")
-    })
+    const currentIndex = orderedVisibleItems.findIndex((item) => item.id === id)
+    const fallbackItem =
+      orderedVisibleItems[currentIndex + 1] ??
+      orderedVisibleItems[currentIndex - 1]
+
+    deleteClipboardItem(id)
+      .then(() => {
+        if (fallbackItem) {
+          setSelectedId(fallbackItem.id)
+          window.requestAnimationFrame(() => {
+            rowRefs.current[fallbackItem.id]?.focus()
+          })
+        } else {
+          setSelectedId(null)
+        }
+      })
+      .catch(() => {
+        showToast("Unable to delete item", "error")
+      })
   }
 
   function handlePinToggle(id: string) {
@@ -232,237 +300,196 @@ function IndexPopup() {
       return
     }
 
-    clearClipboardItems().catch(() => {
-      showToast("Unable to clear history", "error")
-    })
+    clearClipboardItems()
+      .then(() => {
+        setSelectedId(null)
+      })
+      .catch(() => {
+        showToast("Unable to clear history", "error")
+      })
+  }
+
+  function handleSearchKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" && orderedVisibleItems.length > 0) {
+      event.preventDefault()
+      focusRowByIndex(0)
+    } else if (event.key === "Escape" && searchTerm.length > 0) {
+      event.preventDefault()
+      setSearchTerm("")
+    }
+  }
+
+  function handleRowKeyDown(
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    item: ClipboardItem
+  ) {
+    const index = orderedVisibleItems.findIndex((entry) => entry.id === item.id)
+    if (index === -1) return
+
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault()
+        if (index + 1 < orderedVisibleItems.length) {
+          focusRowByIndex(index + 1)
+        }
+        break
+      case "ArrowUp":
+        event.preventDefault()
+        if (index > 0) {
+          focusRowByIndex(index - 1)
+        } else {
+          searchInputRef.current?.focus()
+        }
+        break
+      case "Home":
+        event.preventDefault()
+        focusRowByIndex(0)
+        break
+      case "End":
+        event.preventDefault()
+        focusRowByIndex(orderedVisibleItems.length - 1)
+        break
+      case "Enter":
+        event.preventDefault()
+        if (item.type === "text") {
+          void handleCopy(item)
+        }
+        break
+      case "Delete":
+      case "Backspace":
+        event.preventDefault()
+        handleDelete(item.id)
+        break
+      case "p":
+      case "P":
+        event.preventDefault()
+        handlePinToggle(item.id)
+        break
+    }
   }
 
   return (
-    <div className="w-[420px] min-h-[560px] max-h-[680px] overflow-y-auto overflow-x-hidden rounded-[28px] border border-white/10 bg-[#0B0B12]/95 shadow-[0_32px_80px_rgba(7,8,18,0.85)] backdrop-blur-xl">
-      <div className="rounded-t-[28px] border-b border-white/10 bg-gradient-to-br from-[#24124D]/95 via-[#1A103D]/90 to-[#0B0B12]/95 px-5 py-5 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.04)]">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-[20px] bg-white/10 ring-1 ring-white/10 shadow-[0_14px_40px_rgba(77,163,255,0.16)] backdrop-blur-xl">
-                <ClipstashLogoIcon className="h-7 w-7" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-[18px] font-semibold tracking-tight text-white">
-                  Clipstash
-                </h1>
-                <p className="mt-1 text-[11px] font-medium uppercase tracking-[0.28em] text-slate-300">
-                  Clipboard productivity
-                </p>
-              </div>
-            </div>
-          </div>
+    <div className="relative flex max-h-[600px] min-h-[380px] w-[380px] flex-col overflow-hidden bg-canvas text-primary">
+      <Header
+        itemCount={items.length}
+        paused={settings.paused}
+        onTogglePause={handlePauseToggle}
+        onOpenSettings={openOptionsPage}
+        onClearAll={handleClearAll}
+        onStatusMessage={showToast}
+      />
 
-          <div className="flex items-center gap-2">
-            <div className="rounded-full border border-[#4DA3FF]/25 bg-[#14101D]/95 px-3.5 py-1.5 text-[12px] font-semibold text-[#DDE9FF] shadow-[0_10px_30px_rgba(77,163,255,0.12)]">
-              {items.length} items
-            </div>
+      {settings.paused ? (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-warning-border bg-warning-bg px-3 py-1.5 text-[12px] text-warning-text">
+          <span>Capture paused</span>
+          <button
+            type="button"
+            onClick={handlePauseToggle}
+            className="font-medium underline-offset-2 hover:underline">
+            Resume
+          </button>
+        </div>
+      ) : null}
+
+      {settingsLoaded && !settings.hasSeenOnboarding ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface px-3 py-1.5 text-[12px] text-secondary">
+          <span className="truncate">Stored locally · Passwords skipped</span>
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={openOptionsPage}
-              aria-label="Open settings"
-              title="Settings"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-[#14101D]/95 text-slate-200 transition duration-200 hover:border-[#6BCBFF]/40 hover:bg-[#1D1336]">
-              <SettingsIcon className="h-4 w-4 text-[#6BCBFF]" />
+              className="font-medium text-accent-text hover:underline">
+              Settings
+            </button>
+            <button
+              type="button"
+              onClick={handleDismissOnboarding}
+              className="text-muted hover:text-primary">
+              Dismiss
             </button>
           </div>
         </div>
+      ) : null}
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[12px] font-semibold text-slate-200 shadow-[0_12px_30px_rgba(0,0,0,0.18)]">
-            <SparkIcon className="h-3.5 w-3.5 text-[#4DA3FF]" />
-            {pinnedItems.length} pinned
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePauseToggle}
-              aria-pressed={settings.paused}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[12px] font-semibold transition duration-200 ${
-                settings.paused
-                  ? "border-[#FF5C8A]/40 bg-[#2F102A] text-[#FFC6D1] hover:bg-[#3B1638]"
-                  : "border-white/10 bg-[#14101E] text-[#DDE9FF] hover:border-[#6BCBFF]/30 hover:bg-[#1A1134]"
-              }`}>
-              {settings.paused ? (
-                <>
-                  <PlayIcon className="h-3.5 w-3.5 text-[#FF7BA2]" />
-                  Resume
-                </>
-              ) : (
-                <>
-                  <PauseIcon className="h-3.5 w-3.5 text-[#6BCBFF]" />
-                  Pause
-                </>
-              )}
-            </button>
-            <ExportImportMenu
-              onStatusMessage={(message, tone = "info") =>
-                showToast(message, tone)
-              }
-            />
-            <button
-              type="button"
-              onClick={handleClearAll}
-              className="rounded-full border border-[#6BCBFF]/20 bg-[#14101D] px-4 py-2 text-[12px] font-semibold text-[#E6F3FF] transition duration-200 hover:border-[#6BCBFF]/40 hover:bg-[#1D1336]">
-              Clear all
-            </button>
-          </div>
-        </div>
-      </div>
+      <SearchBar
+        value={searchTerm}
+        onChange={setSearchTerm}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        pinnedCount={pinnedTotalCount}
+        shownCount={filteredItems.length}
+        inputRef={searchInputRef}
+        onInputKeyDown={handleSearchKeyDown}
+      />
 
-      <div className="px-5 pb-5 pt-5">
-        {settings.paused ? (
-          <div
-            role="status"
-            className="mb-4 flex items-center justify-between gap-3 rounded-[18px] border border-[#FF5C8A]/30 bg-[#2F102A]/90 px-4 py-2.5 text-xs text-[#FFC6D1]">
-            <span>Capture is paused — new copies won&apos;t be saved.</span>
-            <button
-              type="button"
-              onClick={handlePauseToggle}
-              className="shrink-0 rounded-full bg-[#FF5C8A]/20 px-3 py-1 font-semibold text-white transition hover:bg-[#FF5C8A]/35">
-              Resume
-            </button>
-          </div>
-        ) : null}
-
-        {settingsLoaded && !settings.hasSeenOnboarding ? (
-          <div className="mb-4 rounded-[18px] border border-[#4DA3FF]/25 bg-[#121933]/90 px-4 py-3 text-xs leading-5 text-slate-200">
-            <p>
-              <strong className="text-white">
-                Local-only clipboard history:
-              </strong>{" "}
-              Copied web text stays on this device. Password fields are skipped
-              automatically.
-            </p>
-            <div className="mt-2 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openOptionsPage}
-                className="rounded-full border border-[#4DA3FF]/30 bg-white/5 px-3 py-1 font-semibold text-[#93D8FF] transition hover:bg-white/10">
-                Settings
-              </button>
-              <button
-                type="button"
-                onClick={handleDismissOnboarding}
-                className="rounded-full bg-white/10 px-3 py-1 font-semibold text-slate-200 transition hover:bg-white/15">
-                Dismiss
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        <ClipboardSearch value={searchTerm} onChange={setSearchTerm} />
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setShowPinnedOnly((current) => !current)}
-            aria-pressed={showPinnedOnly}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] font-semibold transition duration-200 ${
-              showPinnedOnly
-                ? "bg-gradient-to-r from-[#4DA3FF] to-[#6BCBFF] text-[#04172F] shadow-[0_16px_40px_rgba(77,163,255,0.25)]"
-                : "border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-            }`}>
-            <FilterIcon className="h-4 w-4" />
-            {showPinnedOnly ? "Favorites only" : "All items"}
-          </button>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.32em] text-slate-400">
-            {filteredItems.length} shown
-          </div>
-        </div>
-
-        {statusMessage ? (
-          <div
-            className={`mt-4 flex items-center gap-2 rounded-[20px] border px-4 py-3 text-sm shadow-[0_18px_50px_rgba(0,0,0,0.15)] ${
-              statusTone === "success"
-                ? "border-[#4DA3FF]/20 bg-[#0F172A]/90 text-[#B9E3FF]"
-                : statusTone === "error"
-                  ? "border-[#FF5C8A]/20 bg-[#30132A]/95 text-[#FFC6D1]"
-                  : "border-[#FFFFFF]/10 bg-[#13101E]/90 text-slate-200"
-            }`}
-            role="status">
-            <SparkIcon className="h-4 w-4 text-[#4DA3FF]" />
-            <span>{statusMessage}</span>
-          </div>
-        ) : null}
-
-        <main className="mt-4 space-y-3">
-          {filteredItems.length === 0 ? (
-            <div className="rounded-[24px] border border-dashed border-[#4DA3FF]/20 bg-[#13101E]/80 px-5 py-12 text-center shadow-[0_20px_60px_rgba(0,0,0,0.3)]">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[20px] bg-white/10 text-[#6BCBFF] shadow-[0_24px_70px_rgba(77,163,255,0.12)]">
-                <SparkIcon className="h-6 w-6" />
-              </div>
-              <h2 className="mt-4 text-base font-semibold text-white">
-                Nothing to show yet
+      <main
+        className="flex-1 overflow-y-auto"
+        role="listbox"
+        aria-label="Clipboard history items">
+        {orderedVisibleItems.length === 0 ? (
+          <EmptyState
+            hasSearch={searchTerm.trim().length > 0}
+            pinnedOnly={activeTab === "pinned"}
+            onClearSearch={() => {
+              setSearchTerm("")
+              searchInputRef.current?.focus()
+            }}
+          />
+        ) : (
+          groups.map((group) => (
+            <section key={group.id} aria-label={group.label}>
+              <h2 className="sticky top-0 z-[1] border-b border-border-subtle bg-canvas px-3 py-1 text-[11px] font-medium text-muted">
+                {group.label}
               </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-400">
-                {showPinnedOnly
-                  ? "No favorites saved yet. Pin a clipboard item to keep it handy."
-                  : "Copy content in Chrome and it will appear here instantly."}
-              </p>
-            </div>
-          ) : (
-            <>
-              {pinnedItems.length > 0 ? (
-                <section className="space-y-2">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="text-[11px] font-semibold uppercase tracking-[0.24em] text-slate-500">
-                      Pinned
-                    </h2>
-                  </div>
-                  {pinnedItems.map((item) => (
-                    <ClipboardHistoryItem
-                      key={item.id}
-                      item={item}
-                      onCopy={handleCopy}
-                      onPin={handlePinToggle}
-                      onDelete={handleDelete}
-                      isCopying={copyingId === item.id}
-                    />
-                  ))}
-                </section>
-              ) : null}
+              {group.items.map((item) => (
+                <ClipboardRow
+                  key={item.id}
+                  item={item}
+                  isSelected={selectedId === item.id}
+                  isTabStop={effectiveSelectedId === item.id}
+                  isCopying={copyingId === item.id}
+                  isRecentlyCopied={copiedId === item.id}
+                  rowRef={(el) => {
+                    rowRefs.current[item.id] = el
+                  }}
+                  onSelect={setSelectedId}
+                  onCopy={handleCopy}
+                  onPin={handlePinToggle}
+                  onDelete={handleDelete}
+                  onKeyDown={(event) => handleRowKeyDown(event, item)}
+                />
+              ))}
+            </section>
+          ))
+        )}
+      </main>
 
-              {recentItems.length > 0 ? (
-                <section className="space-y-2">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="text-[11px] font-semibold uppercase tracking-[0.24em] text-slate-500">
-                      Recent
-                    </h2>
-                  </div>
-                  {recentItems.map((item) => (
-                    <ClipboardHistoryItem
-                      key={item.id}
-                      item={item}
-                      onCopy={handleCopy}
-                      onPin={handlePinToggle}
-                      onDelete={handleDelete}
-                      isCopying={copyingId === item.id}
-                    />
-                  ))}
-                </section>
-              ) : null}
-            </>
-          )}
-        </main>
+      {statusMessage ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`pointer-events-none absolute bottom-10 left-3 right-3 z-20 rounded-md border px-3 py-1.5 text-[12px] shadow-md ${
+            statusTone === "error"
+              ? "border-danger bg-surface text-danger-text"
+              : statusTone === "success"
+                ? "border-border-strong bg-surface text-success-text"
+                : "border-border-strong bg-surface text-primary"
+          }`}>
+          {statusMessage}
+        </div>
+      ) : null}
 
-        <footer className="mt-5 flex items-center justify-between border-t border-white/10 pt-3 text-[11px] text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldIcon className="h-3.5 w-3.5 text-[#6BCBFF]" />
-            100% local · Passwords skipped
-          </span>
-          <button
-            type="button"
-            onClick={openOptionsPage}
-            className="font-semibold text-[#93D8FF] transition hover:text-white">
-            Settings
-          </button>
-        </footer>
-      </div>
+      <footer className="flex h-8 shrink-0 items-center justify-between border-t border-border-subtle bg-surface px-3 text-[12px] text-muted">
+        <span>Stored locally</span>
+        <button
+          type="button"
+          onClick={openOptionsPage}
+          className="font-medium text-secondary transition-colors duration-150 hover:text-primary">
+          Settings
+        </button>
+      </footer>
     </div>
   )
 }
